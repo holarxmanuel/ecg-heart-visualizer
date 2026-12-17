@@ -110,7 +110,10 @@ function isApiRequest(url) {
  * one. They are also several megabytes of files nobody needs offline.
  */
 function isDownload(url) {
-  return url.pathname.startsWith('/slides/');
+  // /download/ holds the Android APK and the USB setup files. A navigation
+  // there must reach the network: the navigate handler's timeout fallback
+  // would otherwise answer a slow download with the app shell.
+  return url.pathname.startsWith('/slides/') || url.pathname.startsWith('/download/');
 }
 
 self.addEventListener('fetch', (event) => {

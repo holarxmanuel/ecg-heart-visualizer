@@ -68,6 +68,7 @@ const dom = {
   driverPlatformNote: $('driver-platform-note'),
   driverStepDownload: $('driver-step-download'),
   driverDismiss: $('driver-dismiss'),
+  driverDownloadNote: $('driver-download-note'),
   btnInstall: $('btn-install'),
 
   linkPill: $('link-pill'),
@@ -577,6 +578,15 @@ async function useOwnSensor() {
 
   try {
     if (!sensor?.connected) {
+      // A sensor that dropped its link still owns its port until closed.
+      // Release it first, or reopening the same board fails as "no board".
+      if (sensor) {
+        try {
+          await sensor.close();
+        } catch {
+          /* already gone */
+        }
+      }
       sensor = new WebSerialSensor();
       // Reopen a port the user already granted without prompting again; only
       // ask when there is nothing to reopen.
@@ -606,19 +616,63 @@ async function useOwnSensor() {
     dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-ecg';
     dom.serialHint.textContent = 'Reading your own sensor. This session is yours alone.';
     toast(`Sensor connected (${info.label}) — detached from the shared session`, 'success');
+    watchForSilentBoard(sensor);
   } catch (err) {
-    const msg = String(err?.message || err);
-    const cancelled = /No port selected|cancelled/i.test(msg);
+    const raw = String(err?.message || err);
+    const cancelled = /No port selected|No board selected|cancelled/i.test(raw);
+    // "Failed to open serial port" almost always means another program owns
+    // the COM port: the Arduino IDE (Serial Monitor/Plotter), another tab of
+    // this app, or a terminal. Windows gives a port to one program at a time.
+    const busy = /Failed to open|already open|Access denied|NetworkError/i.test(raw);
+    const msg = busy
+      ? 'The board is busy: another program has its COM port open. Close the Arduino IDE (including Serial Monitor and Plotter) and any other ECGV tab or window, then press USB Sensor again.'
+      : raw;
     dom.serialHint.textContent = cancelled
-      ? 'No board selected. Reading is stopped — press Arduino again, or Simulate to rejoin.'
+      ? 'No board selected. If the list was empty, the USB driver is missing: use the setup button below. Press USB Sensor to try again, or Simulate to rejoin.'
       : msg;
     if (!cancelled) toast(msg, 'error');
+    // An empty picker is the missing-driver symptom, and it looks exactly
+    // like a cancel. Offer the setup once per session rather than leaving
+    // the user to find the button.
+    if (cancelled && !sessionStorage.getItem('ecg.setupOffered')) {
+      try { sessionStorage.setItem('ecg.setupOffered', '1'); } catch {}
+      openDriverSetup();
+    }
     sensor = null;
     dom.sensorState.textContent = 'No board connected';
     dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-alert';
     // Stay detached with no data. Rejoining silently would put the shared
     // simulation back on screen as though it were a real reading.
   }
+}
+
+/**
+ * A port that opens but never speaks means the board is not running the ECG
+ * sketch (a fresh or reflashed board), or is running something at another
+ * baud rate. From the outside that looks like "connected, nothing happens",
+ * so say what it means and what to do.
+ */
+function watchForSilentBoard(s) {
+  setTimeout(() => {
+    if (s !== sensor || !s?.connected) return;
+    const { lines, samples } = s.info();
+    if (lines > 0 && samples === 0) {
+      // Only '!' lines: the board and program are fine, the pads are off.
+      dom.serialHint.textContent =
+        'Board connected and talking, but the electrodes are off (leads off), so it sends no readings. ' +
+        'Attach the pads (right arm, left arm, right leg) and the trace will start. To see the raw ' +
+        'signal even with pads off, upload the latest ecg_ad8232.ino from the setup panel.';
+      toast('Board connected: electrodes are off (leads off)', 'warn');
+      return;
+    }
+    if (lines > 0) return;
+    const msg =
+      'The board is connected but is not sending any readings. The ECG program is probably ' +
+      'not on it: open USB driver & ECG program setup, download ecg_ad8232.ino and upload it ' +
+      'with the Arduino IDE, then close the IDE and press USB Sensor again.';
+    dom.serialHint.textContent = msg;
+    toast('Board connected, but no readings are arriving', 'warn');
+  }, 4000);
 }
 
 /** Wire an open sensor to a local push source. */
@@ -673,6 +727,13 @@ async function connectUsbSensor() {
   }
 
   try {
+    if (sensor) {
+      try {
+        await sensor.close();
+      } catch {
+        /* already gone */
+      }
+    }
     sensor = new WebSerialSensor();
     const info = await sensor.requestAndOpen();
 
@@ -692,6 +753,7 @@ async function connectUsbSensor() {
     state.running = true;
     dom.btnStartLabel.textContent = 'Stop Monitoring';
     toast(`USB sensor connected (${info.label})`, 'success');
+    watchForSilentBoard(sensor);
   } catch (err) {
     // The user closing the port picker throws, and is not an error worth
     // shouting about.
@@ -1401,6 +1463,19 @@ function openDriverSetup() {
   if (info.url) {
     dom.driverDownload.href = info.url;
     dom.driverDownload.textContent = info.label;
+    dom.driverDownload.classList.remove('hidden');
+    if (info.direct) {
+      // A real file from this site: download it in place, no new tab.
+      dom.driverDownload.setAttribute('download', 'CH341SER.EXE');
+      dom.driverDownload.removeAttribute('target');
+      dom.driverDownloadNote.innerHTML =
+        `This is WCH's official installer (version 4.0), the chip maker's own file, ` +
+        `also on <a class="underline" target="_blank" rel="noopener noreferrer" href="${info.source}">their site</a>. ` +
+        `This app cannot install it for you: browsers are not permitted to install system drivers.`;
+    } else {
+      dom.driverDownload.removeAttribute('download');
+      dom.driverDownload.setAttribute('target', '_blank');
+    }
     dom.driverStepDownload.classList.remove('hidden');
   } else {
     // Linux needs nothing, so offering a download would be misleading.
@@ -1464,7 +1539,7 @@ async function runDriverCheck() {
     // picker is the driver symptom, so lead with that and mention the other.
     const info = driverInfo();
     const download = info.url
-      ? `<a class="underline" target="_blank" rel="noopener noreferrer" href="${info.url}">Install the ${info.platform} driver</a>, then unplug and replug the board.`
+      ? `<a class="underline" ${info.direct ? 'download' : 'target="_blank"'} rel="noopener noreferrer" href="${info.url}">Install the ${info.platform} driver</a>, then unplug and replug the board.`
       : info.note;
     showDriverResult(
       false,

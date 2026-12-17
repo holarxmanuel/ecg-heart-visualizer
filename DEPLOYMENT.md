@@ -369,3 +369,16 @@ visible hum riding on the filtered trace.
 
 For education and demonstration only. Never connect any part of this to mains
 power.
+
+## USB setup downloads
+
+The setup panel offers two files from `/download/setup/` (nginx blocks in
+`deploy/nginx-ecgv-stream.conf`):
+
+- `CH341SER.EXE`: WCH's official CH340 driver for Windows, v4.0, from
+  https://www.wch-ic.com/downloads/CH341SER_EXE.html (WCH publishes it for
+  distribution with the product). Kept out of git: place it at
+  `drivers/CH341SER.EXE`. sha256
+  `458c37bdafbe4ce3cd0baf728c232b4b765b36d7463956e9b94cdf099212cad1`.
+- `ecg_ad8232.ino`: served straight from `arduino/ecg_ad8232/`, so it never
+  drifts from the repo.

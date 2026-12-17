@@ -74,9 +74,8 @@ const uint8_t PIN_LO_N  = 11;
 // Uncomment ONLY if you have physically wired Uno 3.3V to the AREF pin.
 // #define USE_EXTERNAL_AREF
 
-// Emit the leads-off flag as a second CSV column. Costs 2 bytes/sample.
-// Turn off if you ever need the extra bandwidth headroom.
-#define SEND_LEADS_OFF_COLUMN
+// Every line is "value,flag": flag 1 means an electrode is off. At 125 Hz
+// that is under 1 kB/s, far inside 115200 baud.
 
 // ---- state -----------------------------------------------------------------
 
@@ -143,17 +142,13 @@ void loop() {
   // AD8232 drives LO+ / LO- HIGH when an electrode has lost contact.
   bool leadsOff = (digitalRead(PIN_LO_P) == HIGH) || (digitalRead(PIN_LO_N) == HIGH);
 
-  if (leadsOff) {
-    Serial.println('!');
-    return;
-  }
-
+  // Always sample and send, even with the leads off. The old behaviour sent a
+  // bare '!' instead, so a board on a desk with no pads attached showed an
+  // empty trace and looked dead. Sending the raw (noisy, often railed) value
+  // with a leads-off flag proves the whole chain works, and the app still
+  // shows its "leads off" warning from the flag.
   uint16_t value = analogRead(PIN_ECG);
 
-#ifdef SEND_LEADS_OFF_COLUMN
   Serial.print(value);
-  Serial.println(F(",0"));
-#else
-  Serial.println(value);
-#endif
+  Serial.println(leadsOff ? F(",1") : F(",0"));
 }

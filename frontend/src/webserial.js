@@ -56,9 +56,14 @@ export function driverInfo() {
   if (/Windows/i.test(ua)) {
     return {
       platform: 'Windows',
-      url: 'https://www.wch-ic.com/downloads/CH341SER_EXE.html',
-      label: 'CH340 driver for Windows (WCH, official)',
-      note: 'Run the installer, click Install, then unplug and replug the board.',
+      // Served from this site: WCH publishes the installer for distribution
+      // with the product, and its own download page is a slow script-rendered
+      // site where the file is one click further away. Same bytes as WCH's v4.0.
+      url: '/download/setup/CH341SER.EXE',
+      direct: true,
+      source: 'https://www.wch-ic.com/downloads/CH341SER_EXE.html',
+      label: 'Download the CH340 driver (CH341SER.EXE, 780 KB)',
+      note: 'Open the downloaded CH341SER.EXE, press INSTALL and wait for "Driver install success", then unplug and replug the board.',
     };
   }
   if (/Mac OS X|Macintosh/i.test(ua)) {
@@ -166,8 +171,36 @@ export class WebSerialSensor extends EventTarget {
     if (!isWebSerialSupported()) return false;
     const ports = await navigator.serial.getPorts();
     if (ports.length === 0) return false;
-    await this.open(ports[0]);
-    return true;
+    // Not simply ports[0]. On Windows the picker also lists Bluetooth virtual
+    // COM ports, and once one has been granted by mistake it can sit first in
+    // this list: it opens without complaint and then never sends a byte, which
+    // reads as "connected, but nothing happens". Prefer real USB bridges, known
+    // chips first, skip ports with no USB identity, and fall through on failure.
+    const rank = (p) => {
+      const i = p.getInfo?.() || {};
+      if (i.usbVendorId == null) return 2;
+      return describeUsbDevice(i.usbVendorId, i.usbProductId).known ? 0 : 1;
+    };
+    const ordered = ports.filter((p) => rank(p) < 2).sort((a, b) => rank(a) - rank(b));
+    for (const port of ordered) {
+      try {
+        await this.open(port);
+        return true;
+      } catch (err) {
+        // "already open": a previous session of ours died without releasing
+        // it. Close and try once more before moving on.
+        if (/already open/i.test(String(err?.message || err))) {
+          try {
+            await port.close();
+            await this.open(port);
+            return true;
+          } catch {
+            /* fall through to the next port */
+          }
+        }
+      }
+    }
+    return false;
   }
 
   async open(port) {
@@ -184,6 +217,8 @@ export class WebSerialSensor extends EventTarget {
     });
 
     this.connected = true;
+    this._lineCount = 0;
+    this.leadsOff = false;
     this._carry = '';
     this._sampleCount = 0;
     this.dispatchEvent(new CustomEvent('open', { detail: this.info() }));
@@ -201,7 +236,13 @@ export class WebSerialSensor extends EventTarget {
     } catch {
       /* getInfo is best-effort */
     }
-    return { label, baud: this.baud, samples: this._sampleCount };
+    return {
+      label,
+      baud: this.baud,
+      samples: this._sampleCount,
+      lines: this._lineCount || 0,
+      leadsOff: !!this.leadsOff,
+    };
   }
 
   async _readLoop() {
@@ -231,7 +272,16 @@ export class WebSerialSensor extends EventTarget {
       }
     } finally {
       this.connected = false;
-      if (!this._closing) this.dispatchEvent(new CustomEvent('close'));
+      if (!this._closing) {
+        // Release the port, or the next attempt to open it is refused with
+        // "already open" and the user is told no board is connected.
+        try {
+          await this.port?.close();
+        } catch {
+          /* unplugged: nothing to release */
+        }
+        this.dispatchEvent(new CustomEvent('close'));
+      }
     }
   }
 
@@ -246,6 +296,9 @@ export class WebSerialSensor extends EventTarget {
   _ingest(text) {
     const data = this._carry + text;
     const lines = data.split('\n');
+    // Every complete line counts, '!' included: it proves a sketch is running
+    // and talking at our baud rate, which is what the no-data check asks.
+    this._lineCount = (this._lineCount || 0) + lines.length - 1;
     // The last element is either a partial line or '' -- either way it carries.
     this._carry = lines.pop() ?? '';
 
@@ -278,7 +331,16 @@ export class WebSerialSensor extends EventTarget {
       samples.push(value);
     }
 
+    const leadsChanged = leadsOff !== this.leadsOff;
     this.leadsOff = leadsOff;
+    if (leadsOff) this._leadsOffLines = (this._leadsOffLines || 0) + 1;
+
+    // A board whose electrodes are off sends only '!' lines and no samples.
+    // Without this the leads-off state never reaches the screen and the app
+    // just looks dead, so report the change even with nothing to plot.
+    if (!samples.length && leadsChanged) {
+      this.dispatchEvent(new CustomEvent('samples', { detail: { samples: [], leadsOff } }));
+    }
 
     if (samples.length) {
       this._sampleCount += samples.length;

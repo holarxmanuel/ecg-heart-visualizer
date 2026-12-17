@@ -31,3 +31,6 @@ deploy/caddy-data/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Third-party driver binaries served at /download/setup/ (see DEPLOYMENT.md)
+drivers/

@@ -295,9 +295,9 @@
 
             <button
               id="btn-driver-setup"
-              class="mt-2 w-full text-left font-mono text-[10px] text-slate-500 underline decoration-dotted hover:text-slate-300"
+              class="btn btn-ghost mt-2 w-full text-[11px]"
             >
-              Board not showing up? Set up the USB driver
+              Board not working? USB driver &amp; ECG program setup
             </button>
           </div>
 
@@ -456,16 +456,14 @@
           <a
             id="driver-download"
             class="btn btn-primary mt-2 inline-block w-full text-center"
-            target="_blank"
             rel="noopener noreferrer"
             href="#"
             >Download the driver</a
           >
-          <p class="mt-2 text-[10px] leading-relaxed text-slate-500">
-            The download opens on the chip maker's own site. This app cannot
-            install it for you: browsers are not permitted to install system
-            drivers, and that restriction is what keeps a web page from
-            changing your machine.
+          <p id="driver-download-note" class="mt-2 text-[10px] leading-relaxed text-slate-500">
+            This app cannot install the driver for you: browsers are not
+            permitted to install system drivers, and that restriction is what
+            keeps a web page from changing your machine.
           </p>
         </div>
 
@@ -482,6 +480,32 @@
             id="driver-result"
             class="mt-3 hidden rounded-lg border p-3 text-xs leading-relaxed"
           ></div>
+        </div>
+
+        <div class="mt-4">
+          <p class="font-mono text-[10px] tracking-wider text-slate-500 uppercase">
+            Step 3 &mdash; put the ECG program on the board
+          </p>
+          <p class="mt-1 text-xs leading-relaxed text-slate-400">
+            Only needed once per board, or if the board connects but no trace
+            appears. Open the file in the Arduino IDE, choose
+            <b class="text-slate-200">Tools &rsaquo; Board &rsaquo; Arduino Nano</b>
+            (on clones also <b class="text-slate-200">Processor &rsaquo; ATmega328P (Old Bootloader)</b>),
+            pick the board's COM port and press <b class="text-slate-200">Upload</b>.
+            Then <b class="text-slate-200">close the Arduino IDE</b>: while it is open it holds the
+            port and this app cannot read the board.
+          </p>
+          <a
+            id="sketch-download"
+            class="btn btn-ghost mt-2 inline-block w-full text-center"
+            href="/download/setup/ecg_ad8232.ino"
+            download="ecg_ad8232.ino"
+            >Download the ECG program (ecg_ad8232.ino)</a
+          >
+          <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
+            The IDE will offer to put it in a folder named ecg_ad8232; say OK.
+            Wiring: AD8232 OUTPUT to A0, LO+ to D10, LO&minus; to D11, 3.3V and GND.
+          </p>
         </div>
 
         <label class="mt-4 flex items-center gap-2 text-[11px] text-slate-500">
