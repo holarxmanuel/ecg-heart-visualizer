@@ -611,10 +611,7 @@ async function useOwnSensor() {
     const push = link.usePrivate('push', { label: info.label });
     attachSensorTo(push);
 
-    dom.btnUsb.classList.add('btn-primary');
-    dom.sensorState.textContent = info.label;
-    dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-ecg';
-    dom.serialHint.textContent = 'Reading your own sensor. This session is yours alone.';
+    showSensorConnected(info);
     toast(`Sensor connected (${info.label}) — detached from the shared session`, 'success');
     watchForSilentBoard(sensor);
   } catch (err) {
@@ -657,11 +654,8 @@ function watchForSilentBoard(s) {
     if (s !== sensor || !s?.connected) return;
     const { lines, samples } = s.info();
     if (lines > 0 && samples === 0) {
-      // Only '!' lines: the board and program are fine, the pads are off.
-      dom.serialHint.textContent =
-        'Board connected and talking, but the electrodes are off (leads off), so it sends no readings. ' +
-        'Attach the pads (right arm, left arm, right leg) and the trace will start. To see the raw ' +
-        'signal even with pads off, upload the latest ecg_ad8232.ino from the setup panel.';
+      // Only '!' lines: board and program fine, pads off. The hint already
+      // says so (showLeadsState); a toast makes sure it is noticed.
       toast('Board connected: electrodes are off (leads off)', 'warn');
       return;
     }
@@ -675,14 +669,70 @@ function watchForSilentBoard(s) {
   }, 4000);
 }
 
+/**
+ * Show a connected board in the Signal Source panel. Both entry points (the
+ * top bar's USB Sensor and the panel's Arduino button) go through here, so
+ * the panel can never say "No board connected" while a board is reading.
+ */
+function showSensorConnected(info) {
+  dom.serialPanel.classList.remove('hidden');
+  dom.simControls.classList.add('hidden');
+  dom.btnSerial.classList.add('is-active');
+  dom.btnSim.classList.remove('is-active');
+  dom.btnUsb.classList.add('btn-primary');
+  dom.sensorState.textContent = info.label;
+  dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-ecg';
+  // The leads state, if already known, has written a more specific hint.
+  if (!sensor?.leadsOff) {
+    dom.serialHint.textContent = `Reading from ${info.label}. This session is yours alone.`;
+  }
+}
+
+/** Keep the hint truthful as the electrodes go on and off. */
+function showLeadsState(label, leadsOff, hasSamples) {
+  if (leadsOff) {
+    dom.serialHint.textContent = hasSamples
+      ? `Reading from ${label}. Electrodes off: this is raw noise until the pads are on the body.`
+      : `${label} is connected and talking, but the electrodes are off, so this board program sends ` +
+        `no readings. Touch or attach the pads, or upload the latest ecg_ad8232.ino (setup button ` +
+        `below) to see the raw signal even with the pads off.`;
+  } else {
+    dom.serialHint.textContent = `Reading from ${label}. This session is yours alone.`;
+  }
+}
+
 /** Wire an open sensor to a local push source. */
 function attachSensorTo(push) {
-  sensor.addEventListener('samples', (e) => {
+  const owner = sensor;
+  // Attaching again to a board that is already open (Arduino pressed while
+  // connected) must replace the old wiring, not add to it, and must hand the
+  // new source the board's CURRENT leads state: the board only reports
+  // changes, so otherwise a board sitting at leads-off looks healthy and idle.
+  owner._detachUi?.();
+  let lastLeads = null;
+  let lastHasSamples = null;
+  const onSamples = (e) => {
     const { samples, leadsOff } = e.detail;
     push.push(samples, leadsOff);
-  });
+    const hasSamples = samples.length > 0;
+    if (owner === sensor && (leadsOff !== lastLeads || hasSamples !== lastHasSamples)) {
+      lastLeads = leadsOff;
+      lastHasSamples = hasSamples;
+      showLeadsState(owner.info().label, leadsOff, hasSamples);
+    }
+  };
+  owner.addEventListener('samples', onSamples);
+  owner._detachUi = () => owner.removeEventListener('samples', onSamples);
+  if (owner.leadsOff) {
+    push.push([], true);
+    showLeadsState(owner.info().label, true, (owner.info().samples || 0) > 0);
+    lastLeads = true;
+  }
 
-  sensor.addEventListener('close', () => {
+  owner.addEventListener('close', () => {
+    // A sensor we replaced on purpose (refresh, reconnect) must not tear
+    // down the one that replaced it.
+    if (owner !== sensor && sensor) return;
     dom.btnUsb.classList.remove('btn-primary');
     dom.sensorState.textContent = 'No board connected';
     dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-alert';
@@ -743,13 +793,7 @@ async function connectUsbSensor() {
     const push = link.usePrivate('push', { label: info.label });
     attachSensorTo(push);
 
-    dom.serialPanel.classList.remove('hidden');
-    dom.simControls.classList.add('hidden');
-    dom.btnSerial.classList.add('is-active');
-    dom.btnSim.classList.remove('is-active');
-    dom.serialHint.textContent = `Reading from ${info.label}. This session is yours alone.`;
-
-    dom.btnUsb.classList.add('btn-primary');
+    showSensorConnected(info);
     state.running = true;
     dom.btnStartLabel.textContent = 'Stop Monitoring';
     toast(`USB sensor connected (${info.label})`, 'success');

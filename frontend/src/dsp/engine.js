@@ -275,6 +275,9 @@ export class LocalEngine extends EventTarget {
   }
 
   emitStatus() {
+    // Remember what was last reported, so _tick can tell a new source's
+    // leads state apart from the previous source's.
+    this._lastLeadsReported = !!this.status().leads_off;
     this.dispatchEvent(
       new CustomEvent('status', { detail: { type: 'status', status: this.status() } })
     );
@@ -283,6 +286,16 @@ export class LocalEngine extends EventTarget {
   _tick() {
     const src = this.source;
     if (!src) return;
+
+    // A board with its electrodes off may send no samples at all (older
+    // sketches send only '!'). Status frames were only emitted alongside
+    // samples, so the leads-off warning never appeared. Report the change on
+    // its own.
+    const leadsNow = !!src.status().leads_off;
+    if (leadsNow !== this._lastLeadsReported) {
+      this._lastLeadsReported = leadsNow;
+      this.emitStatus();
+    }
 
     const raw = src.read();
     // Drain even while paused, or a resume would fast-forward through the

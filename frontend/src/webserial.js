@@ -257,6 +257,16 @@ export class WebSerialSensor extends EventTarget {
             if (done) break;
             if (value) this._ingest(decoder.decode(value, { stream: true }));
           }
+        } catch (err) {
+          // Web Serial reports framing, break, parity and buffer-overrun
+          // errors by failing read(), then hands out a fresh port.readable.
+          // They are routine: opening the port resets a Nano, and the reset
+          // often lands one garbled byte. Treating that as fatal ended the
+          // session silently, so the board "connected" and then showed nothing.
+          // Only a port with no readable left (unplugged) is the end.
+          if (this._closing || !this.port?.readable) throw err;
+          this._recoveredErrors = (this._recoveredErrors || 0) + 1;
+          this._carry = '';
         } finally {
           try {
             this._reader.releaseLock();

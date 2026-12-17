@@ -77,7 +77,7 @@ const platform = await p.evaluate(() => ({
   href: document.getElementById('driver-download')?.getAttribute('href'),
   label: document.getElementById('driver-download')?.textContent.trim(),
 }));
-check('offers the Windows driver on Windows', /wch-ic\.com/.test(platform.href || ''),
+check('offers the Windows driver on Windows', /^\/download\/setup\/CH341SER\.EXE$/.test(platform.href || ''),
       `${platform.label} -> ${platform.href}`);
 
 // 3. an empty picker must be read as the driver symptom
