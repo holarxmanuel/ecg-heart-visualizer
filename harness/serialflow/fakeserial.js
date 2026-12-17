@@ -7,10 +7,13 @@
     async open() {
       if (this.readable) throw new DOMException('The port is already open.', 'InvalidStateError');
       window.__opens++;
+      const mute = (window.__muteOpens || 0) > 0;
+      if (mute) window.__muteOpens--;
       const enc = new TextEncoder(); let n = 0; const self = this;
       const make = (glitch) => new ReadableStream({
         start(ctrl) {
           self._t = setInterval(() => {
+            if (mute) return;   // a board that came up without talking
             let s = '';
             for (let i = 0; i < 5; i++) {
               n++;

@@ -649,7 +649,59 @@ async function useOwnSensor() {
  * baud rate. From the outside that looks like "connected, nothing happens",
  * so say what it means and what to do.
  */
+let stallTimer = null;
+let stallRetries = [];
+
+/**
+ * Self-heal a board that connects but goes quiet. Opening the port resets a
+ * Nano, and now and then it comes back up without talking; the user then sees
+ * "connected" over a trace stuck on waiting. If NO line at all (not even a
+ * leads-off '!') arrives for 4 s, reopen the port, which resets the board
+ * again. At most 3 tries a minute, so a board that is truly dead is reported
+ * instead of being hammered.
+ */
+function watchStream(s) {
+  clearInterval(stallTimer);
+  let lastLines = -1;
+  let quietSince = performance.now();
+  stallTimer = setInterval(async () => {
+    if (s !== sensor || !s.connected) {
+      clearInterval(stallTimer);
+      return;
+    }
+    const { lines } = s.info();
+    const now = performance.now();
+    if (lines !== lastLines) {
+      lastLines = lines;
+      quietSince = now;
+      return;
+    }
+    if (now - quietSince < 4000) return;
+
+    clearInterval(stallTimer);
+    stallRetries = stallRetries.filter((t) => now - t < 60000);
+    if (stallRetries.length >= 3) {
+      dom.serialHint.textContent =
+        'The board stopped sending data and did not recover. Unplug it, plug it back in, then press Arduino.';
+      toast('Board is not sending data: unplug and replug it', 'error');
+      return;
+    }
+    stallRetries.push(now);
+    dom.serialHint.textContent = 'No data from the board. Reconnecting (this resets the board)…';
+    toast('No data from the board — reconnecting', 'info');
+    try {
+      await s.close();
+    } catch {
+      /* already closed */
+    }
+    if (sensor === s) sensor = null;
+    await new Promise((r) => setTimeout(r, 300));
+    await useOwnSensor();
+  }, 1000);
+}
+
 function watchForSilentBoard(s) {
+  watchStream(s);
   setTimeout(() => {
     if (s !== sensor || !s?.connected) return;
     const { lines, samples } = s.info();
