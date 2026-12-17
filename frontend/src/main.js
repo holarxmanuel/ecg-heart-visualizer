@@ -688,6 +688,7 @@ function watchStream(s) {
     }
     stallRetries.push(now);
     dom.serialHint.textContent = 'No data from the board. Reconnecting (this resets the board)…';
+    chart.notice = 'No data from the board.\nReconnecting…';
     toast('No data from the board — reconnecting', 'info');
     try {
       await s.close();
@@ -727,6 +728,7 @@ function watchForSilentBoard(s) {
  * the panel can never say "No board connected" while a board is reading.
  */
 function showSensorConnected(info) {
+  if (!sensor?.leadsOff) chart.notice = null;
   dom.serialPanel.classList.remove('hidden');
   dom.simControls.classList.add('hidden');
   dom.btnSerial.classList.add('is-active');
@@ -742,6 +744,11 @@ function showSensorConnected(info) {
 
 /** Keep the hint truthful as the electrodes go on and off. */
 function showLeadsState(label, leadsOff, hasSamples) {
+  // On the monitor itself, where the user is actually looking.
+  chart.notice =
+    leadsOff && !hasSamples
+      ? 'ELECTRODES OFF: the board is connected and working.\nAttach all three pads to the skin (right arm, left arm, right leg).'
+      : null;
   if (leadsOff) {
     dom.serialHint.textContent = hasSamples
       ? `Reading from ${label}. Electrodes off: this is raw noise until the pads are on the body.`
@@ -785,6 +792,7 @@ function attachSensorTo(push) {
     // A sensor we replaced on purpose (refresh, reconnect) must not tear
     // down the one that replaced it.
     if (owner !== sensor && sensor) return;
+    chart.notice = null;
     dom.btnUsb.classList.remove('btn-primary');
     dom.sensorState.textContent = 'No board connected';
     dom.sensorState.className = 'input flex-1 truncate !py-1 font-mono text-[11px] text-trace-alert';

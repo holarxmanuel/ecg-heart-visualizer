@@ -85,6 +85,7 @@ export class ECGChart {
   }
 
   clear() {
+    this.notice = null;
     this.filt.fill(0);
     this.raw.fill(0);
     this.beatMark.fill(0);
@@ -196,6 +197,11 @@ export class ECGChart {
   // -- drawing ------------------------------------------------------------
 
   draw() {
+    this._drawTrace();
+    if (this.notice && this.filled >= 8) this._drawNotice();
+  }
+
+  _drawTrace() {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -204,7 +210,8 @@ export class ECGChart {
     ctx.drawImage(this._grid, 0, 0, w, h);
 
     if (this.filled < 8) {
-      this._drawIdleMessage();
+      if (this.notice) this._drawNotice();
+      else this._drawIdleMessage();
       return;
     }
 
@@ -332,6 +339,30 @@ export class ECGChart {
     ctx.textAlign = 'right';
     ctx.fillText(`±${(this._scaleMv / this.gain).toFixed(2)} mV`, w - 8, 16);
     ctx.fillText('25 mm/s', w - 8, h - 8);
+  }
+
+  /**
+   * A message the app wants on the monitor itself, e.g. "electrodes off".
+   * Drawn over whatever is on screen, so a trace frozen at the moment the
+   * pads lost contact is never mistaken for a live one.
+   */
+  _drawNotice() {
+    const ctx = this.ctx;
+    const lines = String(this.notice).split('\n');
+    ctx.font = 'bold 14px ui-monospace, Consolas, monospace';
+    const lh = 20;
+    const bw = Math.min(this.width - 24, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 32);
+    const bh = lines.length * lh + 18;
+    const x = (this.width - bw) / 2;
+    const y = (this.height - bh) / 2;
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.82)';
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeStyle = 'rgba(245, 180, 60, 0.7)';
+    ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1);
+    ctx.fillStyle = 'rgba(250, 200, 90, 0.95)';
+    ctx.textAlign = 'center';
+    lines.forEach((l, i) => ctx.fillText(l, this.width / 2, y + 22 + i * lh));
+    ctx.textAlign = 'left';
   }
 
   _drawIdleMessage() {
